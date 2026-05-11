@@ -1,0 +1,58 @@
+# configs/data_read.yaml
+# ----------------------
+# Reading contract for data_reader.py and all EDA/feature modules.
+# Consumed by: DataReader, TradingCalendar, raw_data_eda.py
+#
+# All variables this file needs from base.yaml are declared explicitly
+# below using ${base.<key>} placeholders — no hidden inheritance.
+#
+# Variables referenced from base.yaml:
+#   ${base.start_date}              -> 2010-01-01
+#   ${base.end_date}                -> 2024-12-31
+#   ${base.storage.daily_dir}       -> data/interim/daily_base
+#   ${base.storage.universe_dir}    -> data/interim/universe
+#   ${base.calendar.path}           -> data/interim/trading_calendar.parquet
+#   ${base.calendar.date_col}       -> date
+
+# Time window (from base)
+start_date: "${base.start_date}"
+end_date:   "${base.end_date}"
+
+# Trading calendar (from base)
+calendar:
+  path:     "${base.calendar.path}"
+  date_col: "${base.calendar.date_col}"
+
+# Daily OHLCV dataset reading contract
+daily:
+  dir:               "${base.storage.daily_dir}"
+  partition:         "day"
+  day_subdir_layout: "YYYY/MM"
+  day_file_prefix:   "daily_"
+  date_col:          "date"
+  stock_id_col:      "permno"
+  sort_keys:
+    - "date"
+    - "permno"
+  dtypes:
+    permno:   "int64"
+    vol:      "float64"
+    shrout:   "float64"
+    cfacpr:   "float64"
+    cfacshr:  "float64"
+    ret:      "float64"
+    prc:      "float64"
+    openprc:  "float64"
+    askhi:    "float64"
+    bidlo:    "float64"
+    turnover: "float64"
+
+# Universe snapshot reading contract
+universe_read:
+  dir:          "${base.storage.universe_dir}"
+  file_prefix:  "universe_"
+  date_col:     "date"
+  stock_id_col: "permno"
+  sort_keys:
+    - "date"
+    - "permno"

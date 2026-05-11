@@ -1,0 +1,159 @@
+# configs/experiments/feature_sets/feature_set_v1.yaml
+# -----------------------------------------------------
+# Feature set v1: all available features from feature_pipeline.
+#
+# Preprocessing switch chain (top-down, any layer false/null = disabled):
+#   global (experiment yaml) -> group -> feature
+#   All layers must be true for preprocessing to apply.
+#
+# winsorize: true  = follow parent switch (global must also be true)
+# winsorize: false = force disabled for this group regardless of feature level
+#
+# normalize:
+#   active: true/false
+#   method: "cross_sectional_zscore"
+
+feature_groups:
+
+  momentum:
+    active: true
+    preprocessing:
+      winsorize: true
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      mt__ret_5d_lvl:                      true
+      mt__ret_20d_lvl:                     false
+      mt__ret_5d_minus_20d_acc:            false
+      mt__ret_5d_minus_20d_acc_smooth3:    true
+      mt__ret_1d_minus_mean5d_acc:         false
+      mt__ret_1d_minus_mean5d_acc_smooth3: false
+      mt__up_days_5d_shape:                
+        active: true 
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: true
+      mt__up_days_20d_shape:               
+        active: true
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: true
+      mt__trend_consistency_20d:           
+        active: true
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: true
+
+
+  liquidity:
+    active: true
+    preprocessing:
+      winsorize: true
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      liq__vol_ratio_1d_lvl:               false
+      liq__vol_ratio_20d_lvl:              false
+      liq__vol_surge_acc:                  false
+      liq__vol_surge_acc_smooth3:          true
+      liq__ret_x_log_volratio:             false
+
+  correlation:
+    active: true
+    preprocessing:
+      winsorize: false
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      cor__ret_volchg_corr_10d:            true
+      cor__ret_volchg_corr_20d:            true
+
+  volatility:
+    active: true
+    preprocessing:
+      winsorize: true
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      vol__rv_20d_lvl:                     false
+      vol__rv_5d_minus_20d_acc:            true
+      vol__tail_cnt_20d:                   
+        active: true 
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: true 
+
+  event:
+    active: true
+    preprocessing:
+      winsorize: true
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      evn__is_new_high_20d:                
+        active: true 
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: false    # 0/1 flag, no zscore
+      evn__dist_to_high_20d:               true
+      evn__vol_spike_ratio_20d:            true
+      evn__abnormal_vol_spike_20d:
+        active: true 
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: false    # 0/1 flag, no zscore
+
+  calendar:
+    active: false
+    preprocessing:
+      winsorize: false       # categorical/binary features
+      normalize:
+        active: true
+    features:
+      cyc__dow:             true 
+      cyc__is_week_end:      
+        active: true
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: false
+      cyc__is_month_end:     
+        active: true
+        preprocessing:
+          winsorize: false
+          normalize:
+            active: false
+
+  regime:
+    active: false
+    preprocessing:
+      winsorize: true
+      normalize:
+        active: true
+        method: "cross_sectional_zscore"
+    features:
+      reg__mkt_ret:          true
+      reg__mkt_rv:           true
+      reg__dispersion:       true
+
+  cross_section:
+    active: true
+    preprocessing:
+      winsorize: false       # already pct rank in [0, 1]
+      normalize:
+        active: true
+    features:
+      rel__ret_rank_1d:      true
+      rel__rv_rank:          true
+      rel__volratio_rank:    true

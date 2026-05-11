@@ -1,0 +1,66 @@
+# configs/analysis.yaml
+# ---------------------
+# Analysis pipeline configuration.
+# Consumed by: src/analysis/report.py
+#
+# Variables referenced from base.yaml:
+#   ${base.storage.labels_dir}
+
+data:
+  labels_dir:     "${base.storage.labels_dir}"
+  marginal_dir:   "data/interim/returns/marginal"
+  raw_ret_col:    "fwd_ret_3d"       # portfolio backtest (true PnL)
+  demean_ret_col: "label_rel_3d"     # IC evaluation (cross-sectional alpha)
+  horizon:        3                  # holding period in days
+
+# ---------------------------------------------------------------------------
+# Stage 1: Signal Validation
+# ---------------------------------------------------------------------------
+signal:
+  active: true
+  output_plot: true
+  rolling_ic_window:    63           # rolling IC window (trading days)
+  downsample_freq:      3            # every N days for downsampled IC
+  ic_decay_horizons:    [1, 2, 3, 5, 10, 20]
+  n_groups:             5            # for monotonicity check
+
+# ---------------------------------------------------------------------------
+# Stage 2: Portfolio Simulation (Overlapping)
+# Observe signal expression and turnover. Sharpe NOT reliable here.
+# ---------------------------------------------------------------------------
+simulation:
+  active: true
+  output_plot: true
+  rebalance_freq: 1                  # daily rebalance
+  ret_col: "fwd_ret_1d"             # use next-day return for daily rebalance
+  top_pct:    0.2
+  bottom_pct: 0.2
+  n_groups:   5                      # for quantile cumulative return curves
+  cost_bps:   10                     # one-way transaction cost in bps
+
+# ---------------------------------------------------------------------------
+# Stage 3: Performance Attribution (Non-overlapping)
+# True Sharpe and drawdown. Rebalance aligned with holding period.
+# ---------------------------------------------------------------------------
+performance:
+  active: true
+  output_plot: true
+  rebalance_freq: 3                  # every 3 days, aligned with horizon
+  ret_col: "fwd_ret_3d"            # 3-day realized return
+  top_pct:    0.2
+  bottom_pct: 0.2
+  cost_bps:   10
+  phase_test: true                   # test t, t+1, t+2 starting phases
+
+# ---------------------------------------------------------------------------
+# Feature Importance
+# ---------------------------------------------------------------------------
+importance:
+  active: true
+  output_plot: true
+  # lgbm: outputs gain + split (2 chart types x 2 = 4 charts total)
+  # ridge: outputs coef sum + abs_sum + mean + abs_mean (4 charts)
+  importance_types: ["gain", "split"]   # only used for lgbm
+
+output:
+  save_tables: true                  # save parquet + csv alongside plots

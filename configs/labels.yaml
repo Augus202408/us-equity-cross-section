@@ -1,0 +1,127 @@
+# configs/labels.yaml
+# -------------------
+# Label generation pipeline configuration.
+# Consumed by: src/labels/label_pipeline.py
+#
+# All variables referenced from base.yaml are declared explicitly below.
+#
+# Variables referenced from base.yaml:
+#   ${base.start_date}              -> 2010-01-01
+#   ${base.end_date}                -> 2024-12-31
+#   ${base.storage.daily_dir}       -> data/interim/daily_base
+#   ${base.calendar.path}           -> data/interim/trading_calendar.parquet
+#   ${base.calendar.date_col}       -> date
+
+start_date: "${base.start_date}"
+end_date:   "${base.end_date}"
+
+calendar:
+  path:     "${base.calendar.path}"
+  date_col: "${base.calendar.date_col}"
+
+data:
+  daily_dir:    "${base.storage.daily_dir}"
+  stock_id_col: "permno"
+
+  # Return column used for forward return computation.
+  # CRSP 'ret' is the holding period return including dividends and
+  # adjusts for splits — equivalent to backward-adjusted cumulative return.
+  # Forward H-day return is computed as:
+  #   fwd_ret_Hd = (1+ret_{t+1}) * (1+ret_{t+2}) * ... * (1+ret_{t+H}) - 1
+  ret_col: "ret"
+
+output:
+  labels_dir:  "data/interim/labels"
+  compression: "snappy"
+  # Filename template: {file_prefix}{YYYYMMDD}.parquet
+  # e.g. label_20100104.parquet
+  file_prefix: "label_"
+
+# Controls which label types are computed and stored.
+# Remove an entry to skip that label entirely — its config block is ignored.
+active:
+  - forward_return
+  - quantile_group
+  - rank_label
+
+# ---------------------------------------------------------------------------
+# Label A: Forward cumulative return
+# ---------------------------------------------------------------------------
+# Forward H-day return is computed as:
+#   (1+ret_{t+1}) * (1+ret_{t+2}) * ... * (1+ret_{t+H}) - 1
+# where ret is CRSP holding period return (dividends and splits included).
+#
+# Output columns per horizon H:
+#   {col_prefix_raw}_{H}d     cumulative return (always saved)
+#   {col_prefix_label}_{H}d   cross-sectionally demeaned return
+#                              (only saved if demean_by_date=true)
+#   {col_prefix_clip}_{H}d    1 if return was clipped, 0 otherwise
+#                              (only saved if save_is_clip=true)
+forward_return:
+  horizons: [1, 3, 5, 10, 20]
+
+  # Return type applied after cumulative product:
+  #   "simple" : cumulative simple return
+  #   "log"    : log of (1 + cumulative simple return)
+  return_type: "simple"
+
+  demean_by_date: true
+
+  # Clip thresholds per horizon (return units, e.g. 0.20 = ±20%).
+  # Rule of thumb: clip ≈ 0.20 × sqrt(H).
+  # Set a value to null to disable clipping for that specific horizon.
+  clip_by_horizon:
+    1:  0.20
+    3:  0.30
+    5:  0.40
+    10: 0.60
+    20: 0.90
+
+  min_universe: 100
+  save_raw: true
+  save_is_clip: true
+
+  # Column name prefixes — {H} replaced by horizon integer at runtime
+  col_prefix_raw:   "fwd_ret"    # fwd_ret_3d
+  col_prefix_label: "label_rel"  # label_rel_3d
+  col_prefix_clip:  "is_clip"    # is_clip_3d
+
+# ---------------------------------------------------------------------------
+# Label B: Cross-sectional quantile group
+# ---------------------------------------------------------------------------
+# Groups stocks into N equal buckets by their forward adjusted return,
+# after cross-sectional demeaning (base_on_demean must match forward_return
+# settings to ensure consistency).
+#
+# Output column per horizon H:
+#   {col_prefix}_{H}d_{N}g     integer group label, 0 = lowest, N-1 = highest
+#                               NaN if the stock has no valid return that day
+quantile_group:
+  horizons: [3, 5]
+  n_groups:  5
+  base_on_demean: true
+  min_universe: 100
+  col_prefix: "quantile"   # quantile_3d_5g
+
+# ---------------------------------------------------------------------------
+# Label C: Cross-sectional rank (normalised to [0, 1])
+# ---------------------------------------------------------------------------
+# For each horizon H, rank all stocks by their forward return within the
+# day's cross-section and normalise to [0, 1]:
+#   rank_norm = (rank - 1) / (n_valid - 1)
+#   0 = lowest return stock, 1 = highest return stock
+#
+# Normalisation makes ranks comparable across days with different universe
+# sizes, and is the recommended training target for regression models.
+#
+# Source return: demeaned return (label_rel_{H}d) if base_on_demean=true,
+#               otherwise raw return (fwd_ret_{H}d).
+# Requires forward_return to be in active list.
+#
+# Output column per horizon H:
+#   {col_prefix}_{H}d     float in [0, 1], NaN if insufficient data
+rank_label:
+  horizons: [1, 3, 5, 10, 20]   # can be a subset of forward_return.horizons
+  base_on_demean: true
+  min_universe: 100
+  col_prefix: "label_rank"       # label_rank_3d

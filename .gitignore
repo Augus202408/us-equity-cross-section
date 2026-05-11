@@ -1,0 +1,35 @@
+# Data files
+data/interim/**/*.parquet
+data/interim/**/*.csv
+data/interim/**/*.joblib
+data/interim/trading_calendar.parquet
+data/interim/logs/*.log
+
+# Outputs
+outputs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Environment
+.env
+*.env
+algopro/
+.conda/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,127 @@
+# configs/experiments/lgbm_v1.yaml
+# ---------------------------------
+# Experiment v1: LightGBM, label_rank_3d, feature_set_v1.
+#
+# experiment_mode controls which dimensions are searched:
+#   "tune_params"  : fix rolling.base, iterate param_trials
+#   "tune_rolling" : fix model.params, iterate rolling.trials
+#   "full"         : cross both (use sparingly)
+#
+# Typical workflow:
+#   Step 1: tune_params  (find good model params with fixed rolling)
+#   Step 2: tune_rolling (find good rolling with best params from step 1)
+#   Step 3: full         (optional final cross-check with small grid)
+#
+# Variables referenced from base.yaml:
+#   ${base.storage.features_dir}
+#   ${base.storage.labels_dir}
+
+experiment_mode: "tune_rolling"
+# supported: "tune_params" | "tune_rolling" | "full"
+
+data:
+  features_dir: "${base.storage.features_dir}"
+  labels_dir:   "${base.storage.labels_dir}"
+  stock_id_col: "permno"
+  date_col:     "date"
+
+time:
+  train_start: "2015-01-01"
+  test_start:  "2022-01-01"
+  test_end:    "2024-12-31"
+
+rolling:
+  base:
+    train_window_days: 756
+    val_window_days:   126
+    step_days:         63
+    purge_days:        5 # pure_purge = 3, embargo = 2
+  trials:
+    - {}
+    
+
+feature_set: "feature_set_v1"
+
+label:
+  col:     'label_rel_3d'
+  horizon: 3
+
+preprocessing:
+  fillna:
+    method: "constant"   # supported: "constant" | "mean" | "median"
+    value:  0
+  winsorize: 7.5 # MAD
+  normalize:
+    active: false
+    method: "cross_sectional_zscore"   # supported: "cross_sectional_zscore"
+
+model:
+  type: "lgbm"
+  random_seed: 42
+  # base params — always used as starting point
+  # param_trials entries override only the keys listed, rest inherited from here
+  params:
+    num_leaves:        64
+    learning_rate:     0.05
+    n_estimators:      500
+    subsample:         0.8
+    colsample_bytree:  0.8
+    min_child_samples: 20
+
+training:
+  early_stopping_rounds: 50
+  eval_metric: "l2"    # supported: "l2" | "l1" | "huber" | "binary_crossentropy"
+  verbose:     -1
+
+
+tuning:
+  # Each entry overrides only listed keys, inherits model.params for the rest.
+  # Only used when mode=tune_params or full.
+  param_trials:
+    - {}                                                    # baseline
+    - {num_leaves: 128}                                    
+    - {num_leaves: 128, learning_rate: 0.03}               
+    - {num_leaves: 32,  learning_rate: 0.05}           
+    - {subsample: 0.6,  colsample_bytree: 0.6}         
+    - {num_leaves: 128, subsample: 0.6, learning_rate: 0.03} 
+
+metrics:
+  ic:
+    active: true
+    method: "pearson"   # supported: "pearson" | "spearman"
+  rank_ic:
+    active: true
+  icir:
+    active: true
+    rolling_window: 63
+  top_bottom_return:
+    active: true
+    quantile: 0.2
+
+oos:
+  # Out-of-sample rolling prediction on test period.
+  #
+  # Usage:
+  #   Step 1 - Run training first:
+  #     python -m src.training.train_pipeline --exp lgbm_v1
+  #
+  #   Step 2 - Run OOS prediction (pick best trial from trials_summary.csv):
+  #     python -m src.training.train_pipeline --exp lgbm_v1 --oos --trial 001
+  #
+  #   Step 3 - Run analysis on OOS results:
+  #     python -m src.analysis.report --exp lgbm_v1 --trial 001 --oos
+  #
+  # Output: outputs/lgbm_v1/trial_001/oos/
+  #   pred_YYYYMMDD_YYYYMMDD.parquet  (one per rolling window)
+  #   models/window_001.txt ...
+  #
+  active:            false
+  retrain_freq:      63
+  train_window_days: 756
+  purge_days:        5
+  output_subdir:     "oos"
+
+output:
+  base_dir:   "outputs/lgbm_v1"
+  save_model: true
+ 

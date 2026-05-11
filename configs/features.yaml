@@ -1,0 +1,131 @@
+# configs/features.yaml
+# ---------------------
+# Feature engineering pipeline configuration.
+# Consumed by: src/features/pipeline/feature_pipeline.py
+#
+# Raw column mapping from daily_base:
+#   ret      -> daily return (replaces intraday_ret)
+#   prc      -> closing price
+#   openprc  -> opening price
+#   askhi    -> intraday high
+#   bidlo    -> intraday low
+#   turnover -> vol/(shrout*1000), replaces close_vol_ratio
+#   cfacpr   -> cumulative price adjustment factor
+#
+# Derived at compute time:
+#   adj_close = prc  / cfacpr
+#   adj_high  = askhi / cfacpr
+#   rv_proxy  = (askhi - bidlo) / prc
+#
+# Deleted groups (fields not in daily_base):
+#   positioning -- requires close_vwap_spread
+#
+# Deleted features (cross-group dependency or missing fields):
+#   evn__new_high_and_buyable   -- requires buyable_ratio
+#   cyc__ret_5d_x_is_week_end  -- cross-group dependency
+#   rel__ret_rank_5d            -- cross-group dependency
+#
+# Variables referenced from base.yaml:
+#   ${base.start_date}, ${base.end_date}
+#   ${base.storage.daily_dir}, ${base.storage.universe_dir}
+#   ${base.calendar.path}, ${base.calendar.date_col}
+
+start_date: "${base.start_date}"
+end_date:   "${base.end_date}"
+
+calendar:
+  path:     "${base.calendar.path}"
+  date_col: "${base.calendar.date_col}"
+
+data:
+  daily_dir:    "${base.storage.daily_dir}"
+  universe_dir: "${base.storage.universe_dir}"
+  stock_id_col: "permno"
+
+output:
+  features_dir: "data/interim/features_interday"
+  compression:  "snappy"
+  file_prefix:  "features_"
+
+feature_groups:
+
+  momentum:
+    active: true
+    features:
+      mt_momentum:
+        active: true
+        w_mom_short: 5
+        w_mom_long:  20
+        smooth_w:    3
+        min_frac:    0.6
+
+  liquidity:
+    active: true
+    features:
+      liq_vol_ratio_lvl:
+        active: true
+        w_mom_long: 20
+        min_frac:   0.6
+      liq_vol_surge:
+        active: true
+        w_mom_short: 5
+        w_mom_long:  20
+        smooth_w:    3
+        min_frac:    0.6
+      liq_ret_vol_interact:
+        active: true
+
+  correlation:
+    active: true
+    features:
+      cor_ret_vol_corr:
+        active: true
+        w_corr_short: 10
+        w_corr_long:  20
+        min_frac:     0.6
+
+  event:
+    active: true
+    features:
+      evn_new_high:
+        active: true
+        w_event:  20
+        min_frac: 0.6
+      evn_vol_spike:
+        active: true
+        w_event:  20
+        spike_k:  3.0
+        min_frac: 0.6
+
+  volatility:
+    active: true
+    features:
+      vol_rv_lvl:
+        active: true
+        w_vol_short: 5
+        w_vol_long:  20
+        min_frac:    0.6
+      vol_tail_cnt:
+        active: true
+        w_vol_long: 20
+        min_frac:   0.6
+
+  calendar:
+    active: true
+    features:
+      cyc_dow:
+        active: true
+      cyc_month_end:
+        active: true
+
+  regime:
+    active: true
+    features:
+      reg_market:
+        active: true
+
+  cross_section:
+    active: true
+    features:
+      rel_ranks:
+        active: true

@@ -1,0 +1,294 @@
+# US Equity Cross-Sectional Return Prediction Framework
+
+An end-to-end quantitative research pipeline for US equity cross-sectional stock selection,
+built on CRSP daily data. Covers the full research workflow from factor engineering to
+rolling model training to three-stage performance evaluation.
+
+---
+
+## Project Structure
+
+```
+project/
+│
+├── configs/                              # All configuration files
+│   ├── base.yaml                         # Global paths, dates, storage roots
+│   ├── data_load.yaml                    # WRDS/CRSP download settings
+│   ├── data_read.yaml                    # Daily data reader settings
+│   ├── features.yaml                     # Feature engineering pipeline config
+│   ├── labels.yaml                       # Label generation config
+│   ├── analysis.yaml                     # Analysis pipeline config (3-stage eval)
+│   └── experiments/                      # Per-experiment configs
+│       ├── feature_sets/
+│       │   └── feature_set_v1.yaml       # Feature selection + 3-level preprocessing switches
+│       ├── lgbm_v1_params.yaml           # LightGBM — tune model params
+│       ├── lgbm_v1_final.yaml            # LightGBM — final model with best params
+│       ├── ridge_v1_params.yaml          # Ridge — tune alpha
+│       ├── ridge_v1_rolling.yaml         # Ridge — tune rolling window
+│       └── ridge_v1_final.yaml           # Ridge — final model with best params
+│
+├── scripts/                              # One-off utility scripts (run once)
+│   ├── build_calendar.py                 # Build trading_calendar.parquet
+│   └── build_marginal_returns.py         # Build marginal return files for IC decay
+│
+├── notebooks/
+│   ├── 01_raw_data_quality_audit.ipynb   # Raw data quality checks
+│   ├── 02_label_eda.ipynb                # Label distribution and correlation EDA
+│   └── 03_feature_eda.ipynb              # Feature coverage and distribution EDA
+│
+├── src/
+│   ├── data/                             # Data download and construction
+│   │   ├── downloader.py                 # WRDS API download
+│   │   ├── daily_bars.py                 # Daily bar cleaning and derived fields
+│   │   └── universe.py                   # Universe construction and filtering
+│   │
+│   ├── eda/                              # Exploratory data analysis modules
+│   │   ├── raw_data_eda.py               # Raw daily data quality audit
+│   │   ├── label_eda.py                  # Label EDA functions
+│   │   └── feature_eda.py                # Feature EDA functions
+│   │
+│   ├── features/                         # Factor engineering
+│   │   ├── base.py                       # BaseFeature abstract class
+│   │   ├── registry.py                   # @register decorator + build_active_features()
+│   │   ├── groups/                       # One file per factor group (32 features total)
+│   │   │   ├── momentum.py               # mt__*  (9 cols) — returns, trend, reversal
+│   │   │   ├── liquidity.py              # liq__* (5 cols) — turnover level and surge
+│   │   │   ├── volatility.py             # vol__* (3 cols) — realized vol, tail risk
+│   │   │   ├── correlation.py            # cor__* (2 cols) — price-volume divergence
+│   │   │   ├── event.py                  # evn__* (4 cols) — new high, volume spike
+│   │   │   ├── calendar.py               # cyc__* (3 cols) — day-of-week, month-end
+│   │   │   ├── regime.py                 # reg__* (3 cols) — market-wide stats
+│   │   │   └── cross_section.py          # rel__* (3 cols) — cross-sectional ranks
+│   │   └── pipeline/
+│   │       ├── feature_pipeline.py       # CLI entry point
+│   │       └── dependency_resolver.py    # Panel builder + incremental slice_panels
+│   │
+│   ├── labels/
+│   │   └── label_pipeline.py             # Forward return labels + quantile groups
+│   │
+│   ├── models/                           # Model wrappers
+│   │   ├── base.py                       # BaseModel: fit / predict / save / load
+│   │   ├── lgbm.py                       # LGBMModel — native lgb.train, early stopping
+│   │   └── ridge.py                      # RidgeModel — sklearn Ridge + joblib save
+│   │
+│   ├── training/                         # Training pipeline
+│   │   ├── dataset.py                    # WindowCache (incremental load) + preprocessing
+│   │   ├── splitter.py                   # Rolling window generation (WindowSpec)
+│   │   ├── metrics.py                    # IC / RankIC / ICIR / top-bottom return
+│   │   ├── trainer.py                    # run_training() + run_oos()
+│   │   └── train_pipeline.py             # CLI entry point
+│   │
+│   ├── analysis/                         # Three-stage evaluation pipeline
+│   │   ├── loader.py                     # Load predictions + labels → analysis DataFrame
+│   │   ├── signal.py                     # Stage 1: IC series, decay, downsampled IC
+│   │   ├── strategy.py                   # Stage 2 & 3: overlapping / non-overlapping backtest
+│   │   ├── importance.py                 # Feature importance by group over rolling windows
+│   │   └── report.py                     # CLI entry point
+│   │
+│   └── utils/
+│       ├── _config_io.py                 # load_yaml_raw / load_and_expand
+│       ├── config_schemas.py             # All dataclasses (ExperimentCfg, FeatureSetCfg, ...)
+│       ├── config_loader.py              # load_experiment() / load_feature_set() etc.
+│       ├── data_reader.py                # DataReader: read_one_day / read_range / load_panel
+│       └── trading_calendar.py           # TradingCalendar: get_range / shift / month_end_days
+│
+├── data/
+│   └── interim/                          # All intermediate computed data
+│       ├── trading_calendar.parquet      # Full trading calendar (2010–2024)
+│       ├── universe/                     # universe_YYYYMMDD.parquet
+│       ├── daily_base/                   # daily_YYYYMMDD.parquet
+│       │                                 # cols: permno, ret, prc, askhi, bidlo,
+│       │                                 #       vol, shrout, cfacpr, cfacshr,
+│       │                                 #       openprc, turnover
+│       ├── features_interday/            # features_YYYYMMDD.parquet (32 feature cols)
+│       ├── labels/                       # label_YYYYMMDD.parquet (23 cols)
+│       │                                 # fwd_ret_{1,3,5,10,20}d
+│       │                                 # label_rel_{1,3,5,10,20}d (demean)
+│       │                                 # label_rank_{1,3,5,10,20}d (pct rank)
+│       │                                 # quantile_{3,5}d_5g
+│       │                                 # is_clip_{1,3,5,10,20}d
+│       ├── returns/
+│       │   └── marginal/                 # marginal_YYYYMMDD.parquet
+│       │                                 # cols: permno, ret_1d..ret_20d
+│       │                                 # single-day return at each lag for IC decay
+│       └── logs/                         # Pipeline run logs
+│
+└── outputs/                              # Experiment results (one dir per experiment)
+    ├── lgbm_v1/
+    │   ├── meta.json                     # Experiment-level metadata (rolling, label, features)
+    │   ├── params/                       # tune_params run
+    │   │   ├── trials_summary.parquet
+    │   │   ├── trials_summary.csv
+    │   │   └── trial_001/               # One dir per trial
+    │   │       ├── params.json
+    │   │       ├── metrics.json
+    │   │       ├── daily_metrics.parquet
+    │   │       ├── pred_YYYYMMDD_YYYYMMDD.parquet
+    │   │       ├── models/
+    │   │       │   ├── window_001.txt   # LightGBM booster files
+    │   │       │   └── ...
+    │   │       ├── oos/                 # OOS rolling predictions on test period
+    │   │       │   ├── pred_YYYYMMDD_YYYYMMDD.parquet
+    │   │       │   └── models/
+    │   │       └── analysis/            # Output of report.py
+    │   │           ├── signal/
+    │   │           │   ├── ic_series.parquet / .csv
+    │   │           │   ├── rolling_ic.parquet
+    │   │           │   ├── yearly_ic.parquet / .csv
+    │   │           │   ├── downsampled_ic.parquet
+    │   │           │   ├── ic_decay.parquet / .csv
+    │   │           │   ├── group_returns.parquet / .csv
+    │   │           │   ├── group_cumret.parquet
+    │   │           │   └── *.png
+    │   │           ├── simulation/
+    │   │           │   ├── daily_ls.parquet / .csv
+    │   │           │   ├── cumret_groups.parquet
+    │   │           │   ├── summary.json
+    │   │           │   └── *.png
+    │   │           ├── performance/
+    │   │           │   ├── daily_ls.parquet / .csv
+    │   │           │   ├── summary.json
+    │   │           │   ├── phase_results.json
+    │   │           │   └── *.png
+    │   │           └── importance/
+    │   │               ├── gain_abs_sum.parquet / .csv
+    │   │               ├── gain_abs_mean.parquet / .csv
+    │   │               ├── split_abs_sum.parquet / .csv
+    │   │               ├── split_abs_mean.parquet / .csv
+    │   │               └── *.png
+    │   └── trial_final/                 # Final model trained with best params
+    │
+    └── ridge_v1/
+        ├── meta.json
+        ├── params/                      # tune_params run
+        ├── rolling/                     # tune_rolling run
+        ├── trial_final/                 # Final model
+        ├── trials_summary.parquet
+        └── trials_summary.csv
+```
+
+---
+
+## Pipeline Overview
+
+```
+CRSP Raw Data
+    │
+    ▼
+scripts/build_calendar.py           → data/interim/trading_calendar.parquet
+    │
+    ▼
+src/data/                           → data/interim/daily_base/
+                                    → data/interim/universe/
+    │
+    ▼
+src/features/pipeline/              → data/interim/features_interday/
+feature_pipeline.py
+    │
+    ▼
+src/labels/label_pipeline.py        → data/interim/labels/
+    │
+    ▼
+scripts/build_marginal_returns.py   → data/interim/returns/marginal/
+    │
+    ▼
+src/training/train_pipeline.py      → outputs/{exp}/
+    │
+    ▼
+src/analysis/report.py              → outputs/{exp}/trial_{id}/analysis/
+```
+
+---
+
+## CLI Reference
+
+### Data & Feature Preparation
+
+```bash
+# Build trading calendar
+python scripts/build_calendar.py
+
+# Build features
+python -m src.features.pipeline.feature_pipeline --start 2015-01-01 --end 2022-12-31
+
+# Build labels
+python -m src.labels.label_pipeline --start 2015-01-01 --end 2022-12-31
+
+# Build marginal returns for IC decay analysis
+python scripts/build_marginal_returns.py --start 2015-01-01 --end 2022-12-31
+```
+
+### Training
+
+```bash
+# Step 1: Tune model parameters (fixed rolling window)
+python -m src.training.train_pipeline --exp lgbm_v1_params
+
+# Step 2: Tune rolling window (fixed best params from step 1)
+# python -m src.training.train_pipeline --exp lgbm_v1_rolling
+
+# Step 3: Train final model with best config
+python -m src.training.train_pipeline --exp lgbm_v1_final
+
+# Step 4: OOS rolling prediction on test period (pick best trial)
+python -m src.training.train_pipeline --exp lgbm_v1_final --oos --trial 001
+```
+
+### Analysis
+
+```bash
+# Run full three-stage analysis on val predictions
+python -m src.analysis.report --exp lgbm_v1/params --trial 001
+
+# Run analysis on OOS predictions
+python -m src.analysis.report --exp lgbm_v1/params --trial 001 --oos
+```
+
+---
+
+## Three-Stage Evaluation Framework
+
+| Stage | Mode | Return Used | Sharpe | Purpose |
+|---|---|---|---|---|
+| 1. Signal Validation | — | `label_rel_3d` (demean) | — | IC / Downsampled IC / IC Decay |
+| 2. Portfolio Simulation | Overlapping (daily) | `fwd_ret_1d` | Unreliable | Signal expression, turnover |
+| 3. Performance Attribution | Non-overlapping (3d) | `fwd_ret_3d` | True | Reportable Sharpe and drawdown |
+
+> **Key principle**: Overlapping is for signal expression. Non-overlapping is for performance measurement.
+
+---
+
+## Feature Groups (32 features, 8 groups)
+
+| Group | Prefix | Features | Description |
+|---|---|---|---|
+| Momentum | `mt__` | 9 | Returns, acceleration, reversal, trend consistency |
+| Liquidity | `liq__` | 5 | Turnover level, surge, price-volume interaction |
+| Volatility | `vol__` | 3 | Realized vol (Parkinson), tail risk count |
+| Correlation | `cor__` | 2 | Return-volume change rolling correlation |
+| Event | `evn__` | 4 | New high detection, volume spike |
+| Calendar | `cyc__` | 3 | Day-of-week, month-end flag |
+| Regime | `reg__` | 3 | Cross-sectional median return, vol, dispersion |
+| Cross-section | `rel__` | 3 | Percentile ranks of return, vol, turnover |
+
+---
+
+## Requirements
+
+```bash
+pip install -r requirements.txt
+```
+
+Key dependencies: `lightgbm`, `scikit-learn`, `pandas`, `numpy`, `scipy`, `pyarrow`, `matplotlib`, `joblib`
+
+WRDS access required for raw data download (`wrds` Python package).
+
+---
+
+## Environment
+
+- Python 3.10
+- Conda environment: `algopro`
+- Data source: CRSP via WRDS
+- Sample period: 2015-01-01 to 2024-12-31
+- Universe: ~3,000 US stocks per day

@@ -1,0 +1,23 @@
+# configs/base.yaml
+# -----------------
+# Global settings shared across ALL pipeline stages.
+# Every other config file inherits these via config_loader._merge().
+# Only put parameters here that multiple modules need to agree on.
+
+# Experiment time window
+start_date: "2015-01-01"
+end_date:   "2024-12-31"
+
+# Storage layout — all paths relative to project root
+storage:
+  data_root:    "data/interim"
+  universe_dir: "data/interim/universe"
+  daily_dir:    "data/interim/daily_base"  # one parquet per trading day: YYYY/MM/daily_YYYYMMDD.parquet
+  logs_dir:     "data/interim/logs"
+  features_dir: "data/interim/features_interday"
+  labels_dir:   "data/interim/labels"
+  compression:  "snappy"
+
+calendar:
+  path: "data/interim/trading_calendar.parquet"
+  date_col: "date"

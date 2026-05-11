@@ -1,0 +1,111 @@
+# configs/experiments/ridge_v1.yaml
+# ----------------------------------
+# Experiment v1: Ridge regression, label_rank_3d, feature_set_v1.
+#
+# experiment_mode controls which dimensions are searched:
+#   "tune_params"  : fix rolling.base, iterate param_trials
+#   "tune_rolling" : fix model.params, iterate rolling.trials
+#   "full"         : cross both (use sparingly)
+#
+# Variables referenced from base.yaml:
+#   ${base.storage.features_dir}
+#   ${base.storage.labels_dir}
+
+experiment_mode: "tune_params"
+# supported: "tune_params" | "tune_rolling" | "full"
+
+data:
+  features_dir: "${base.storage.features_dir}"
+  labels_dir:   "${base.storage.labels_dir}"
+  stock_id_col: "permno"
+  date_col:     "date"
+
+time:
+  train_start: "2015-01-01"
+  test_start:  "2022-01-01"
+  test_end:    "2024-12-31"
+
+rolling:
+  base:
+    train_window_days: 756
+    val_window_days:   126
+    step_days:         63
+    purge_days:        5
+  trials:
+    - {train_window_days: 504}
+    - {train_window_days: 1008}
+
+feature_set: "feature_set_v1"
+
+label:
+  col:     'label_rel_3d'
+  horizon: 3
+
+preprocessing:
+  fillna:
+    method: "constant"   # supported: "constant" | "mean" | "median"
+    value:  0
+  winsorize: 7.5 # MAD
+  normalize:
+    active: true
+    method: "cross_sectional_zscore"   # supported: "cross_sectional_zscore"
+
+model:
+  type: "ridge"
+  random_seed: 42
+  params:
+    alpha:         1.0
+    fit_intercept: true
+
+training:
+  verbose: 0
+
+tuning:
+  param_trials:
+    - {}
+    - {alpha: 0.1}
+    - {alpha: 10.0}
+    - {alpha: 100.0}
+
+metrics:
+  ic:
+    active: true
+    method: "pearson"   # supported: "pearson" | "spearman"
+  rank_ic:
+    active: true
+  icir:
+    active: true
+    rolling_window: 63
+  rank_icir:
+    active: true
+    rolling_window: 63
+  top_bottom_return:
+    active: true
+    quantile: 0.2
+
+oos:
+  # Out-of-sample rolling prediction on test period.
+  #
+  # Usage:
+  #   Step 1 - Run training first:
+  #     python -m src.training.train_pipeline --exp ridge_v1/params
+  #
+  #   Step 2 - Run OOS prediction (pick best trial from trials_summary.csv):
+  #     python -m src.training.train_pipeline --exp ridge_v1/params --oos --trial 001
+  #
+  #   Step 3 - Run analysis on OOS results:
+  #     python -m src.analysis.report --exp ridge_v1/params --trial 001 --oos
+  #
+  # Output: outputs/ridge_v1/params/trial_001/oos/
+  #   pred_YYYYMMDD_YYYYMMDD.parquet  (one per rolling window)
+  #   models/window_001.joblib ...
+  #
+  active:            false
+  retrain_freq:      63
+  train_window_days: 756
+  purge_days:        5
+  output_subdir:     "oos"
+  
+output:
+  base_dir:   "outputs/ridge_v1/params"
+  save_model: true

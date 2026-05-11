@@ -1,0 +1,50 @@
+# configs/data_load.yaml
+# ----------------------
+# Parameters for the WRDS data loading pipeline.
+# Consumed by: universe.py, daily_bars.py, downloader.py
+#
+# All variables this file needs from base.yaml are declared explicitly
+# below using ${base.<key>} placeholders — no hidden inheritance.
+#
+# Variables referenced from base.yaml:
+#   ${base.start_date}              -> 2010-01-01
+#   ${base.end_date}                -> 2024-12-31
+#   ${base.storage.data_root}       -> data/interim
+#   ${base.storage.universe_dir}    -> data/interim/universe
+#   ${base.storage.daily_dir}       -> data/interim/daily_base
+#   ${base.storage.logs_dir}        -> data/interim/logs
+#   ${base.storage.compression}     -> snappy
+
+# Time window (from base)
+start_date: "${base.start_date}"
+end_date:   "${base.end_date}"
+
+# Storage paths (from base)
+storage:
+  data_root:    "${base.storage.data_root}"
+  universe_dir: "${base.storage.universe_dir}"
+  daily_dir:    "${base.storage.daily_dir}"
+  logs_dir:     "${base.storage.logs_dir}"
+  compression:  "${base.storage.compression}"
+
+# WRDS connection
+wrds:
+  username:        ${WRDS_USERNAME}
+  sql_fetch_chunk: 500000
+  max_retries:     3
+  retry_delay_sec: 5
+
+# Stock universe construction
+universe:
+  target_size:           3000
+  min_price:             1.0
+  min_avg_dollar_volume: 1000000
+  valid_share_codes:     [10, 11]
+  valid_exchange_codes:  [1, 2, 3]
+
+# CRSP table names
+crsp:
+  library:  "crsp"
+  msf:      "msf"
+  dsf:      "dsf"
+  msenames: "msenames"
